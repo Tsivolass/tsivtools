@@ -38,8 +38,9 @@ local function describe(player)
 end
 
 local function findPlayer(id)
+    local page = tsivtools.Menu.Current()
     local players = tsivtools.Request('player.list')
-    if not players then return nil end
+    if not players or not page or tsivtools.Menu.Current() ~= page then return nil end
     for _, player in ipairs(players) do
         if player.id == id then return player end
     end
@@ -229,7 +230,7 @@ local function banPlayer(player)
         tone = 'danger',
         fields = {
             {
-                id = 'minutes', label = 'Length in minutes', type = 'number', hint = 'Pick one or type it, 0 is permanent',
+                id = 'minutes', label = 'Length in minutes', type = 'number', whole = true, hint = 'Pick one or type it, 0 is permanent',
                 min = 0, maxValue = 5256000, required = true,
                 presets = {
                     { label = '1 hour',    value = 60 },
@@ -254,7 +255,7 @@ local function waveBan(player)
         tone = 'danger',
         fields = {
             {
-                id = 'duration', label = 'WaveShield duration value (0 = permanent)', type = 'number',
+                id = 'duration', label = 'WaveShield duration value (0 = permanent)', type = 'number', whole = true,
                 default = 0, min = 0, maxValue = 2147483647, required = true,
             },
             { id = 'reason', label = 'Reason', type = 'text', max = 150, required = true },
@@ -279,7 +280,7 @@ local function monitorPlayer(player)
         submit = 'Monitor',
         fields = {
             {
-                id = 'minutes', label = ('Minutes (1 to %d)'):format(longest), type = 'number',
+                id = 'minutes', label = ('Minutes (1 to %d)'):format(longest), type = 'number', whole = true,
                 default = longest, min = 1, maxValue = longest, required = true,
             },
         },
@@ -418,7 +419,7 @@ local function openPlayerLogs(player)
         return
     end
     reportOn(player, 'Logs', 'logs.lookup', function(identifier)
-        return { query = identifier or player.name, limit = 40 }
+        return { query = identifier or tostring(player.id), limit = 40 }
     end)
 end
 
@@ -1133,13 +1134,14 @@ local function dropLostPowers()
 
     if state.invisible and not can('self.invisible') then
         state.invisible = false
-        SetEntityVisible(ped, true, false)
+        SetEntityVisible(ped, state.spectating == nil, false)
     end
 end
 
 RegisterNetEvent(tsivtools.Events.permissions, function(payload)
     local previous = permissions
     permissions = payload
+    tsivtools.State.staff = payload ~= nil
 
     if payload and payload.traffic then
         tsivtools.ApplyTraffic(payload.traffic)
@@ -1149,7 +1151,7 @@ RegisterNetEvent(tsivtools.Events.permissions, function(payload)
 
     if not can('menu.open') then
         root = nil
-        if tsivtools.Menu.IsOpen() then tsivtools.Menu.Close() end
+        tsivtools.Menu.Close()
         return
     end
 

@@ -200,8 +200,13 @@ function tsivtools.RegisterRequest(name, permission, handler)
 end
 
 local forged = {}
+local staffMenus = {}
+local lostRankAt = {}
 
 local function forgedEvent(src, name)
+    if staffMenus[src] then tsivtools.SendPermissions(src) end
+    if lostRankAt[src] and GetGameTimer() - lostRankAt[src] < 10000 then return end
+
     local rules = Config.anticheat.forgedEvents
     if not rules.enabled then return end
 
@@ -304,10 +309,15 @@ end)
 local function sendPermissions(src)
     local rank = tsivtools.GetRank(src)
     if not rank then
+        if staffMenus[src] then
+            staffMenus[src] = nil
+            lostRankAt[src] = GetGameTimer()
+        end
         TriggerClientEvent(tsivtools.Events.permissions, src, nil)
         return
     end
 
+    staffMenus[src] = true
     local granted = {}
     for key in pairs(Config.permissions) do
         if tsivtools.HasPermission(rank, key) then
@@ -338,6 +348,8 @@ AddEventHandler('playerDropped', function()
     rankCache[src] = nil
     rateLimit[src] = nil
     forged[src] = nil
+    staffMenus[src] = nil
+    lostRankAt[src] = nil
 end)
 
 RegisterCommand('tsivtools_whoami', function(src, args)

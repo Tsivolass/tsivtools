@@ -42,7 +42,7 @@ function Menu.Create(title, subtitle)
     lastPage = lastPage + 1
     return setmetatable({
         page = lastPage,
-        title = title or Config.menutitle,
+        title = title or Config.menutitle or 'Staff menu',
         subtitle = subtitle or '',
         items = {},
     }, MenuObject)
@@ -260,6 +260,7 @@ end
 local function dropDialog()
     if not dialog then return end
     SendNUIMessage({ action = 'dialog:close', token = dialog.token })
+    dialog.values = nil
     dialog.done = true
 end
 
@@ -302,9 +303,9 @@ function Menu.Open(menu)
 end
 
 function Menu.Close()
+    dropDialog()
     if not current then return end
     local closing = current
-    dropDialog()
     current = nil
     stack = {}
     SendNUIMessage({ action = 'menu:close' })
@@ -496,6 +497,7 @@ local function describeField(field)
         max = field.max,
         min = field.min,
         maxValue = field.maxValue,
+        whole = field.whole,
         required = field.required,
         placeholder = field.placeholder,
         hint = field.hint,

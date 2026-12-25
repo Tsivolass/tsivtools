@@ -442,7 +442,7 @@
         if (entry) {
             entry.node.classList.add('current');
             const changed = !mark || mark.id !== entry.id;
-            mark = { id: entry.id, index: entries.indexOf(entry) };
+            mark = { id: entry.id, index: entries.indexOf(entry), row: entry.row };
             if (tell && changed) {
                 const target = { page: page.id, id: entry.id };
                 clearTimeout(selectTimer);
@@ -597,7 +597,9 @@
             return id && rows.find(function (entry) { return entry.id === id; });
         };
         const previous = mark;
-        let target = previous && pick(previous.id) || pick(message.selected);
+        let target = previous && (pick(previous.id) || rows.find(function (entry) {
+            return ['kind', 'label', 'plate'].every(function (name) { return entry.row[name] === previous.row[name]; });
+        })) || pick(message.selected);
         if (!target && previous) {
             target = rows.filter(function (entry) { return entries.indexOf(entry) <= previous.index; }).pop();
         }
@@ -788,6 +790,7 @@
                 if (!text) return field.required ? (isNumber ? 'Enter a number' : 'Fill in the ' + name.toLowerCase()) : '';
                 if (!isNumber) return '';
                 if (!/^-?\d+(\.\d+)?$/.test(text)) return 'That is not a number';
+                if (field.whole && text.includes('.')) return 'Whole numbers only';
                 if (typeof field.min === 'number' && Number(text) < field.min) return 'The lowest is ' + field.min;
                 if (typeof field.maxValue === 'number' && Number(text) > field.maxValue) return 'The highest is ' + field.maxValue;
                 return '';
@@ -861,7 +864,7 @@
         fieldsBox.replaceChildren();
         scrim.hidden = false;
 
-        dialog = { token: message.token, tried: false, fields: [] };
+        dialog = { token: message.token, tried: false, fields: [], openedAt: performance.now() };
         fields.forEach(function (field) {
             const name = field.label || message.title;
             const box = make('div', 'field');
@@ -927,7 +930,7 @@
             if (!event.repeat) cancelDialog();
         } else if (event.key === 'Enter') {
             event.preventDefault();
-            if (event.repeat || event.isComposing) return;
+            if (event.repeat || event.isComposing || performance.now() - dialog.openedAt < 300) return;
             if (document.activeElement === cancel) cancelDialog();
             else submitDialog();
         } else if (event.key === 'Tab') {

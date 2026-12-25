@@ -4,10 +4,12 @@ local pendingRequests = {}
 local nextRequestId = 0
 
 function tsivtools.Action(name, payload)
+    if not tsivtools.State.staff then return end
     TriggerServerEvent(tsivtools.Events.action, name, payload or {})
 end
 
 function tsivtools.Request(name, payload, timeout)
+    if not tsivtools.State.staff then return nil end
     nextRequestId = nextRequestId + 1
     local requestId = nextRequestId
 
@@ -55,6 +57,7 @@ function tsivtools.ShowBlock(block, emptyMessage)
 end
 
 tsivtools.State = {
+    staff = false,
     god = false,
     invisible = false,
     noclip = false,
