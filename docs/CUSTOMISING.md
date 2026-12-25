@@ -249,6 +249,30 @@ Config.MenuSections = {
 `props`, `garage`, `staff` unless you add a builder for a new one - see
 `docs/EXTENDING.md`.
 
+### In commercial 0.9v
+
+The names are lowercase there, and the menu is an HTML page, so a few things
+are different:
+
+```lua
+Config.menukey        = 'INSERT'
+Config.menutitle      = 'Staff menu'
+Config.menuposition   = 'right'
+Config.menucolour     = { 168, 85, 247 }
+Config.menumaxvisible = 10
+Config.menuwatermark  = true
+Config.menusounds     = true
+```
+
+- `menutitle` is the name at the top.
+- `menucolour` is the only colour you need to set, the rest follows from it.
+- `menumaxvisible` is about how many rows you see before the list scrolls.
+- There is no `usenuiinput`. The game keyboard cannot open over this menu, so
+  every prompt is an HTML box and paste always works.
+- The section ids also include `security`.
+- Notifications go through the `did_notifications` resource. If it is not
+  running, the menu page shows them itself.
+
 ---
 
 ## Prop logging

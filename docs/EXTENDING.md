@@ -194,6 +194,62 @@ bans.onOpen = function()
 end
 ```
 
+### Extras in commercial 0.9v
+
+Everything above works there too, and you do not need `CreateThread` inside a
+menu callback or `onOpen`: each one already runs in its own thread. These exist
+only in that version.
+
+A form asks for everything at once. It returns `nil` when cancelled:
+
+```lua
+local answer = tsivtools.Form({
+    title = 'Give cash',
+    submit = 'Give',
+    fields = {
+        { id = 'amount', label = 'Amount', type = 'number', min = 1, maxValue = 50000, required = true,
+          presets = { { label = '1k', value = 1000 }, { label = '10k', value = 10000 } } },
+        { id = 'account', label = 'Account', type = 'choice',
+          choices = { { label = 'Cash', value = 'money' }, { label = 'Bank', value = 'bank' } } },
+        { id = 'reason', label = 'Reason', type = 'text', max = 120 },
+    },
+})
+if not answer then return end
+tsivtools.Action('economy.givecash', { target = player.id, amount = answer.amount })
+```
+
+Set `tone = 'danger'` on a form or a row for things that hurt. For a yes or no
+question use `tsivtools.Confirm('Delete it?', 'It is gone for good.', 'Delete')`.
+
+A page that comes from the server:
+
+```lua
+local page = tsivtools.Menu.Create('Bans')
+page.searchable = 'Search by name'
+page.empty = 'No active bans'
+page.onOpen = function()
+    page:Load('bans.list', nil, function(menu, bans)
+        for _, ban in ipairs(bans) do
+            menu:Button(ban.name, ban.reason, function() end):Set({ right = ban.expiresText })
+        end
+    end)
+end
+```
+
+`Load` shows a loading state, clears the old rows and drops an answer that
+arrives too late. For a request that returns `{ title, lines }` one line is
+enough: `tsivtools.Report('Server info', 'staff.serverinfo')`.
+
+Rows can also carry `plate` (an ID or number plate), `right`, `badge`,
+`badgeTone`, `tone` (`danger`, `warn`, `good`) and `keywords` for the search.
+`menu:Info('Label', value)` and `menu:Text('...')` are rows you only read. A
+checkbox can take a function instead of `true` or `false`, so it always shows
+the real state.
+
+The Players section is rebuilt from the server every time it opens, so a row
+added at the end of `buildPlayers` disappears. Put rows above the list in
+`tools()` inside `buildPlayers`, and rows about one player in `openPlayer`.
+
 ---
 
 ## Asking the server for data
@@ -214,7 +270,7 @@ Client:
 ```lua
 CreateThread(function()
     local result = tsivtools.Request('my.thing', { some = 'payload' })
-    tsivtools.ShowBlock(result)        -- prints it as a block in F8
+    tsivtools.ShowBlock(result)        -- prints it as a block in F8, or opens it as a page in commercial 0.9v
 end)
 ```
 
