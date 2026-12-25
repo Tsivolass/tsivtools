@@ -127,6 +127,26 @@ tsivtools menu**. That is per player and stored client side, so everyone picks
 their own. `Config.MenuKey` only sets the default for somebody who has never
 had the bind before.
 
+### The menu in commercial 0.9v
+
+`tsivtools/commercial/0.9v TsivTools - waveshield` has a newer menu than the
+other folders. It works with the mouse and the keyboard, and every answer opens
+inside the menu instead of printing in F8.
+
+| Key | Does |
+|---|---|
+| Any letter or number | Search the rows of this page |
+| Arrows, Page up / down, Home, End | Move, change a list |
+| Tab, Shift + Tab | Next and previous section |
+| Enter | Select |
+| Backspace | Back, or stop spectating when the menu is closed |
+| Escape | Clear the search, then close the menu |
+
+Pick somebody in **Players** and everything you can do to them is on their own
+page: go to, spectate, their logs and identifiers, warn, kick, ban, rank, tags,
+watchlist and garage. **Enter an ID** opens the same page if you already know
+the number.
+
 ---
 
 ## Chat commands

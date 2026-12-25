@@ -27,13 +27,13 @@ client_scripts {
 
 ui_page 'ui/menu.html'
 
+nui_callback_strict_mode 'true'
+
 files {
     'ui/menu.html',
     'ui/menu.css',
     'ui/menu.js',
-    'ui/input.html',
-    'ui/input.css',
-    'ui/input.js',
+    'ui/fonts/*.woff2',
 }
 
 server_scripts {

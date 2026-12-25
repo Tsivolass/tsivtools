@@ -4,10 +4,12 @@ local pendingRequests = {}
 local nextRequestId = 0
 
 function tsivtools.Action(name, payload)
+    if not tsivtools.State.staff then return end
     TriggerServerEvent(tsivtools.Events.action, name, payload or {})
 end
 
 function tsivtools.Request(name, payload, timeout)
+    if not tsivtools.State.staff then return nil end
     nextRequestId = nextRequestId + 1
     local requestId = nextRequestId
 
@@ -44,11 +46,18 @@ function tsivtools.ShowBlock(block, emptyMessage)
         tsivtools.Notify(emptyMessage or 'No response', 'error')
         return
     end
-    tsivtools.PrintBlock(block.title or 'tsivtools', block.lines or {})
-    tsivtools.Notify('Printed results to console !', 'success')
+    if not tsivtools.Menu.IsOpen() then
+        tsivtools.PrintBlock(block.title or 'tsivtools', block.lines)
+        tsivtools.Notify('Printed in the console !', 'success')
+        return
+    end
+    local page = tsivtools.Menu.Create(block.title)
+    page.lines = block.lines
+    tsivtools.Menu.Push(page)
 end
 
 tsivtools.State = {
+    staff = false,
     god = false,
     invisible = false,
     noclip = false,
@@ -254,6 +263,7 @@ CreateThread(function()
 end)
 
 local spectateReturn = nil
+local listening = false
 
 local function stopSpectating()
     if not tsivtools.State.spectating then return end
@@ -275,6 +285,20 @@ local function stopSpectating()
 end
 
 tsivtools.StopSpectating = stopSpectating
+
+local function waitForBackspace()
+    if listening then return end
+    listening = true
+    CreateThread(function()
+        while tsivtools.State.spectating do
+            if IsControlJustPressed(0, 194) then
+                stopSpectating()
+            end
+            Wait(0)
+        end
+        listening = false
+    end)
+end
 
 local function startSpectating(serverId, name)
     local playerIndex = GetPlayerFromServerId(serverId)
@@ -298,6 +322,7 @@ local function startSpectating(serverId, name)
 
     NetworkSetInSpectatorMode(true, targetPed)
     tsivtools.State.spectating = serverId
+    waitForBackspace()
 
     tsivtools.Notify(('Spectating %s. Press backspace to go back!'):format(name or serverId), 'info')
 end

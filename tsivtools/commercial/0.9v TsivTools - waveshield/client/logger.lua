@@ -13,8 +13,14 @@ function tsivtools.PrintBlock(title, lines)
     print('')
 end
 
+local tones = { success = 'good', error = 'danger', warn = 'warn' }
+
 function tsivtools.Notify(message, kind)
-    kind = kind or 'info'
+    if GetResourceState('did_notifications') ~= 'started' then
+        SendNUIMessage({ action = 'menu:toast', text = tostring(message), tone = tones[kind] or 'info' })
+        return
+    end
+
     local dtype = 'Info'
     if kind == 'success' then dtype = 'Success'
     elseif kind == 'error' then dtype = 'Error'
