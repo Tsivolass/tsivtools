@@ -6,7 +6,7 @@ local function can(key)
 end
 
 local function section(parent, label, description, builder, icon)
-    local menu = tsivtools.Menu.Create(label, permissions.rankLabel)
+    local menu = tsivtools.Menu.Create(label)
     builder(menu)
     if #menu.items > 0 then
         parent:Attach(label, description, menu).icon = icon
@@ -229,8 +229,8 @@ local function banPlayer(player)
         tone = 'danger',
         fields = {
             {
-                id = 'minutes', label = 'Length in minutes', type = 'number', hint = '0 is permanent',
-                default = 0, min = 0, maxValue = 5256000, required = true,
+                id = 'minutes', label = 'Length in minutes', type = 'number', hint = 'Pick one or type it, 0 is permanent',
+                min = 0, maxValue = 5256000, required = true,
                 presets = {
                     { label = '1 hour',    value = 60 },
                     { label = '1 day',     value = 1440 },
@@ -513,17 +513,18 @@ local function openPlayer(player)
 
     group(page, 'Manage', function()
         if can('player.setrank') then
-            local values = {}
+            local values, held = {}, 1
             for _, rank in ipairs(tsivtools.Ranks()) do
                 if rank.level <= permissions.level then
                     values[#values + 1] = { label = rank.label, value = rank.name }
+                    if rank.name == player.rank then held = #values end
                 end
             end
             values[#values + 1] = { label = 'remove rank', value = 'none' }
 
             page:List('Staff rank', 'Pick one with the arrow keys, Enter sets it', values, function(value, index)
                 setRank(player, value, values[index].label)
-            end)
+            end).selected = held
         end
         open('Add a tag', 'A note on their record, with an end date if you want', 'player.tags', tagPlayer)
         open('Add to the watchlist', 'Staff get told when they join', 'player.watchlist', watchPlayer)
