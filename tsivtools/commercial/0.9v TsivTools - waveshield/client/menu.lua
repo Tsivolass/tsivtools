@@ -1,207 +1,315 @@
 tsivtools.Menu = {}
 
 local Menu = tsivtools.Menu
-local Item = {}
-Item.__index = Item
 
 local current = nil
 local stack = {}
-local index = 1
-local inputLocked = false
+local dialog = nil
+local goingBack = false
 
-local function newItem(kind, label, description)
-    return setmetatable({
-        kind = kind,
-        label = label or '',
-        description = description or '',
-        enabled = true,
-    }, Item)
+local lastPage = 0
+local lastRow = 0
+local lastToken = 0
+
+local function sound(name)
+    if Config.menusounds then
+        PlaySoundFrontend(-1, name, 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
+    end
+end
+
+local Item = {}
+Item.__index = Item
+
+function Item:Set(fields)
+    for key, value in pairs(fields) do self[key] = value end
+    return self
 end
 
 function Item:SetLabel(label)
     self.label = label
+    return self
 end
 
 function Item:SetDescription(description)
     self.description = description
+    return self
 end
 
 local MenuObject = {}
 MenuObject.__index = MenuObject
 
 function Menu.Create(title, subtitle)
+    lastPage = lastPage + 1
     return setmetatable({
-        title = title or Config.menutitle or 'Staff Panel',
+        page = lastPage,
+        title = title or Config.menutitle,
         subtitle = subtitle or '',
         items = {},
-        parent = nil,
     }, MenuObject)
 end
 
-function MenuObject:Clear()
-    self.items = {}
+local function add(menu, kind, label, description, enabled)
+    lastRow = lastRow + 1
+    local item = setmetatable({
+        id = lastRow,
+        kind = kind,
+        label = label,
+        description = description or '',
+        enabled = enabled,
+    }, Item)
+    menu.items[#menu.items + 1] = item
+    return item
 end
 
 function MenuObject:Button(label, description, onSelect)
-    local item = newItem('button', label, description)
+    local item = add(self, 'button', label, description, true)
     item.onSelect = onSelect
-    self.items[#self.items + 1] = item
     return item
 end
 
 function MenuObject:Checkbox(label, description, checked, onToggle)
-    local item = newItem('checkbox', label, description)
-    item.checked = checked and true or false
+    local item = add(self, 'checkbox', label, description, true)
+    item.checked = checked
     item.onToggle = onToggle
-    self.items[#self.items + 1] = item
     return item
 end
 
 function MenuObject:List(label, description, values, onSelect, onChange)
-    local item = newItem('list', label, description)
+    local item = add(self, 'list', label, description, true)
     item.values = values
     item.selected = 1
     item.onSelect = onSelect
     item.onChange = onChange
-    self.items[#self.items + 1] = item
+    return item
+end
+
+function MenuObject:Attach(label, description, submenu)
+    local item = add(self, 'submenu', label, description, true)
+    item.submenu = submenu
     return item
 end
 
 function MenuObject:Submenu(label, description, subtitle)
     local sub = Menu.Create(label, subtitle or self.subtitle)
-    sub.parent = self
-
-    local item = newItem('submenu', label, description)
-    item.submenu = sub
-    self.items[#self.items + 1] = item
-
-    return sub, item
-end
-
-function MenuObject:Attach(label, description, submenu)
-    submenu.parent = self
-
-    local item = newItem('submenu', label, description)
-    item.submenu = submenu
-    self.items[#self.items + 1] = item
-
-    return item
+    return sub, self:Attach(label, description, sub)
 end
 
 function MenuObject:Label(text)
-    local item = newItem('label', text, '')
-    item.enabled = false
-    self.items[#self.items + 1] = item
+    return add(self, 'label', text, '', false)
+end
+
+function MenuObject:Info(label, value)
+    local item = add(self, 'info', label, '', false)
+    item.right = value
     return item
 end
 
-function MenuObject:SelectedItem()
-    return self.items[index]
+function MenuObject:Text(text)
+    return add(self, 'text', text, '', false)
 end
 
-local function firstSelectable(from, direction)
-    local count = current and #current.items or 0
-    if count == 0 then return 1 end
-    local candidate = from
-    for _ = 1, count do
-        local item = current.items[candidate]
-        if item and item.enabled then return candidate end
-        candidate = candidate + direction
-        if candidate < 1 then candidate = count end
-        if candidate > count then candidate = 1 end
+local function rowById(menu, id)
+    for index, item in ipairs(menu.items) do
+        if item.id == id then return item, index end
     end
-    return from
 end
 
-local function serializeItem(item)
-    local data = {
+function MenuObject:SelectedItem()
+    return (rowById(self, self.cursor))
+end
+
+function MenuObject:Clear()
+    local item, index = rowById(self, self.cursor)
+    if item then
+        self.lost = { kind = item.kind, label = item.label, plate = item.plate, index = index }
+    end
+    self.items = {}
+    self.lines = nil
+end
+
+local function findCursor(menu)
+    if rowById(menu, menu.cursor) then return menu.cursor end
+
+    local lost = menu.lost
+    if not lost then return 0 end
+
+    local nearest = nil
+    for index, item in ipairs(menu.items) do
+        if item.enabled then
+            if item.kind == lost.kind and item.label == lost.label and item.plate == lost.plate then
+                nearest = item
+                break
+            end
+            if index <= lost.index or not nearest then nearest = item end
+        end
+    end
+    if not nearest then return 0 end
+
+    menu.cursor = nearest.id
+    return nearest.id
+end
+
+local function valueLabel(value)
+    if type(value) == 'table' then value = value.label or value.value end
+    return tostring(value)
+end
+
+local function valueOf(value)
+    if type(value) == 'table' then return value.value end
+    return value
+end
+
+local function text(value)
+    return value ~= nil and tostring(value) or nil
+end
+
+local function isChecked(item)
+    local checked = item.checked
+    if type(checked) == 'function' then checked = checked() end
+    return checked and true or false
+end
+
+local function describe(item)
+    local row = {
+        id = item.id,
         kind = item.kind,
-        label = item.label,
-        description = item.description or '',
+        label = tostring(item.label),
+        description = tostring(item.description),
         enabled = item.enabled and true or false,
-        right = '',
-        checked = false,
+        right = text(item.right),
+        plate = text(item.plate),
+        tone = item.tone,
+        badge = text(item.badge),
+        badgeTone = item.badgeTone,
+        keywords = text(item.keywords),
     }
 
     if item.kind == 'checkbox' then
-        data.checked = item.checked and true or false
+        row.checked = isChecked(item)
     elseif item.kind == 'list' then
-        local value = item.values[item.selected]
-        data.right = tostring(type(value) == 'table' and (value.label or value.value) or value)
-        data.listIndex = item.selected
-        data.listCount = #item.values
-    elseif item.kind == 'submenu' then
-        data.right = '>'
-    else
-        data.right = item.right or ''
+        row.values = {}
+        for index, value in ipairs(item.values) do row.values[index] = valueLabel(value) end
+        row.listIndex = item.selected
     end
 
-    return data
+    return row
+end
+
+local function sections()
+    local out = {}
+    for _, item in ipairs(stack[1].items) do
+        if item.kind == 'submenu' then
+            out[#out + 1] = {
+                id = item.id,
+                label = tostring(item.label),
+                icon = item.icon,
+                active = stack[2] == item.submenu,
+            }
+        end
+    end
+    return out
 end
 
 local function render()
     if not current then return end
 
     local items = {}
-    for i = 1, #current.items do
-        items[i] = serializeItem(current.items[i])
-    end
-
-    local categories = {}
-    local rootMenu = stack[1]
-    if rootMenu then
-        for i = 1, #rootMenu.items do
-            local item = rootMenu.items[i]
-            if item.kind == 'submenu' then
-                categories[#categories + 1] = {
-                    index = i,
-                    label = item.label,
-                    active = (stack[2] == item.submenu) and true or false,
-                }
-            end
-        end
-    end
+    for index, item in ipairs(current.items) do items[index] = describe(item) end
 
     local path = {}
-    for _, menu in ipairs(stack) do
-        path[#path + 1] = menu.title
-    end
-
-    local accent = Config.menucolour or { 168, 85, 247 }
+    for index = 2, #stack do path[#path + 1] = tostring(stack[index].title) end
 
     SendNUIMessage({
         action = 'menu:render',
-        title = current.title,
-        subtitle = current.subtitle or '',
+        page = current.page,
+        depth = #stack,
+        title = tostring(current.title),
+        subtitle = tostring(current.subtitle),
         path = path,
-        categories = categories,
+        sections = sections(),
+        header = current.header,
+        searchable = current.searchable,
+        loading = current.loading and true or false,
+        empty = current.empty or 'Nothing here',
+        canRefresh = current.onOpen ~= nil,
+        lines = current.lines,
         items = items,
-        index = index,
-        accent = { r = accent[1], g = accent[2], b = accent[3] },
-        position = Config.menuposition or 'right',
+        selected = findCursor(current),
+        keepSearch = goingBack,
+        maxRows = Config.menumaxvisible,
     })
+    goingBack = false
 end
 
-local function focusMenu()
-    SetNuiFocus(true, true)
+local function show(menu)
+    current = menu
+    if not menu.onOpen then
+        render()
+        return
+    end
+
+    local waiting = false
+    Citizen.CreateThreadNow(function()
+        menu.onOpen(menu)
+        if waiting and current == menu then render() end
+    end)
+    waiting = true
+    if current == menu then render() end
+end
+
+local function dropDialog()
+    if not dialog then return end
+    SendNUIMessage({ action = 'dialog:close', token = dialog.token })
+    dialog.done = true
+end
+
+local blockedAfterClose = { 177, 194, 199, 200, 202, 322 }
+
+local function holdControls()
+    CreateThread(function()
+        while current do
+            DisableAllControlActions(0)
+            Wait(0)
+        end
+
+        local release = GetGameTimer() + 250
+        while not current and (GetGameTimer() < release
+            or IsDisabledControlPressed(0, 194) or IsDisabledControlPressed(0, 200)) do
+            for _, control in ipairs(blockedAfterClose) do DisableControlAction(0, control, true) end
+            Wait(0)
+        end
+    end)
 end
 
 function Menu.Open(menu)
-    current = menu
+    dropDialog()
+    local wasOpen = current ~= nil
     stack = { menu }
-    index = firstSelectable(1, 1)
-    if menu.onOpen then menu.onOpen(menu) end
-    focusMenu()
-    SendNUIMessage({ action = 'menu:open' })
-    render()
+    menu.cursor, menu.lost = nil, nil
+    goingBack = false
+
+    SetNuiFocus(true, true)
+    SendNUIMessage({
+        action = 'menu:open',
+        accent = { r = Config.menucolour[1], g = Config.menucolour[2], b = Config.menucolour[3] },
+        position = Config.menuposition,
+        key = #Config.menukey > 1 and Config.menukey:lower() or '',
+        brand = Config.menuwatermark,
+        staff = menu.staff,
+    })
+    show(menu)
+    if not wasOpen then holdControls() end
 end
 
 function Menu.Close()
-    if current and current.onClose then current.onClose(current) end
+    if not current then return end
+    local closing = current
+    dropDialog()
     current = nil
     stack = {}
     SendNUIMessage({ action = 'menu:close' })
     SetNuiFocus(false, false)
+    if closing.onClose then closing.onClose(closing) end
 end
 
 function Menu.IsOpen()
@@ -216,262 +324,269 @@ function Menu.Refresh()
     render()
 end
 
-local function push(menu)
-    stack[#stack + 1] = menu
-    current = menu
-    index = firstSelectable(1, 1)
-    if menu.onOpen then menu.onOpen(menu) end
-    render()
-end
-
-local function pop()
-    if #stack <= 1 then
-        Menu.Close()
-        return
-    end
-    table.remove(stack)
-    current = stack[#stack]
-    index = firstSelectable(1, 1)
-    if current.onOpen then current.onOpen(current) end
-    render()
-end
-
-Menu.Back = pop
-
 function Menu.Push(menu)
     if not current then
         Menu.Open(menu)
         return
     end
-    push(menu)
+    menu.cursor, menu.lost = nil, nil
+    goingBack = false
+    stack[#stack + 1] = menu
+    show(menu)
 end
 
-local function changeList(item, direction)
-    if not item or item.kind ~= 'list' then return end
-
-    item.selected = item.selected + direction
-    if item.selected < 1 then item.selected = #item.values end
-    if item.selected > #item.values then item.selected = 1 end
-
-    if item.onChange then
-        local value = item.values[item.selected]
-        item.onChange(type(value) == 'table' and value.value or value, item.selected, item)
-    end
-end
-
-local function select(item)
-    if not item or not item.enabled then return end
-
-    if item.kind == 'submenu' then
-        push(item.submenu)
+function Menu.Back()
+    if #stack <= 1 then
+        Menu.Close()
         return
     end
+    stack[#stack] = nil
+    goingBack = true
+    show(stack[#stack])
+end
 
+function MenuObject:Load(name, payload, build)
+    local ticket = {}
+    self.ticket = ticket
+    self.loading = true
+
+    CreateThread(function()
+        local result = tsivtools.Request(name, payload, 20000)
+        if self.ticket ~= ticket then return end
+
+        self:Clear()
+        if result == nil then
+            self:Text('No answer from the server. Try again !')
+        else
+            build(self, result)
+        end
+        if self.ticket ~= ticket then return end
+
+        self.loading = false
+        if current == self then render() end
+    end)
+end
+
+function tsivtools.Report(title, name, payload)
+    local page = Menu.Create(title)
+    page.onOpen = function()
+        page:Load(name, payload, function(_, block)
+            page.lines = block.lines
+        end)
+    end
+    Menu.Push(page)
+end
+
+local function run(item)
     if item.kind == 'checkbox' then
-        item.checked = not item.checked
-        if item.onToggle then item.onToggle(item.checked, item) end
+        local checked = not isChecked(item)
+        if type(item.checked) ~= 'function' then item.checked = checked end
+        if item.onToggle then item.onToggle(checked, item) end
     elseif item.kind == 'list' then
         if item.onSelect then
-            local value = item.values[item.selected]
-            item.onSelect(type(value) == 'table' and value.value or value, item.selected, item)
+            item.onSelect(valueOf(item.values[item.selected]), item.selected, item)
         end
     elseif item.onSelect then
         item.onSelect(item)
     end
 end
 
-function Menu.LockInput(state)
-    inputLocked = state and true or false
+local function activate(item)
+    if item.busy or not item.enabled then return end
+    sound('SELECT')
+
+    if item.kind == 'submenu' then
+        Menu.Push(item.submenu)
+        return
+    end
+
+    local menu = current
+    item.busy = true
+    local ok, err = pcall(run, item)
+    item.busy = false
+
+    if not ok then
+        tsivtools.Print(('"%s" failed: %s'):format(item.label, err))
+        tsivtools.Notify('Something went wrong, check F8 !', 'error')
+    end
+    if current == menu then render() end
 end
 
-function Menu.InputLocked()
-    return inputLocked
+local function onPage(name, handler)
+    RegisterNUICallback(name, function(data, cb)
+        cb('ok')
+        CreateThread(function() handler(data) end)
+    end)
 end
 
-CreateThread(function()
-    while true do
-        if current then
-            DisableAllControlActions(0)
-            Wait(1)
-        else
-            Wait(250)
+local function onRow(name, handler)
+    onPage(name, function(data)
+        if not current or dialog or data.page ~= current.page then return end
+        local item = rowById(current, data.id)
+        if item then handler(item, data) end
+    end)
+end
+
+onRow('menuSelect', function(item)
+    if current.cursor == item.id then return end
+    current.cursor = item.id
+    sound('NAV_UP_DOWN')
+end)
+
+onRow('menuActivate', function(item)
+    current.cursor = item.id
+    activate(item)
+end)
+
+onRow('menuList', function(item, data)
+    if item.kind ~= 'list' or not item.values[data.index] then return end
+    local menu = current
+    menu.cursor = item.id
+    item.selected = data.index
+    sound('NAV_LEFT_RIGHT')
+    if item.onChange then
+        item.onChange(valueOf(item.values[item.selected]), item.selected, item)
+    end
+    if current == menu then
+        SendNUIMessage({ action = 'menu:patch', page = menu.page, item = describe(item) })
+    end
+end)
+
+onPage('menuSection', function(data)
+    if not current or dialog then return end
+    local item = rowById(stack[1], data.id)
+    if not item or item.kind ~= 'submenu' then return end
+    sound('NAV_LEFT_RIGHT')
+    stack = { stack[1] }
+    Menu.Push(item.submenu)
+end)
+
+onPage('menuBack', function()
+    if not current or dialog then return end
+    sound('BACK')
+    Menu.Back()
+end)
+
+onPage('menuClose', function()
+    if not current then return end
+    sound('QUIT')
+    Menu.Close()
+end)
+
+onPage('menuRefresh', function(data)
+    if not current or dialog or data.page ~= current.page then return end
+    show(current)
+end)
+
+local function readField(field, value)
+    if field.type == 'number' then return tonumber(value) end
+    if field.type == 'choice' then
+        local choice = field.choices[value]
+        return choice and choice.value
+    end
+    return tostring(value or '')
+end
+
+local function describeField(field)
+    local out = {
+        id = field.id,
+        label = field.label or '',
+        type = field.type or 'text',
+        default = field.default,
+        max = field.max,
+        min = field.min,
+        maxValue = field.maxValue,
+        required = field.required,
+        placeholder = field.placeholder,
+        hint = field.hint,
+        presets = field.presets,
+    }
+    if field.type == 'choice' then
+        out.choices = {}
+        out.default = 1
+        for index, choice in ipairs(field.choices) do
+            out.choices[index] = { label = choice.label }
+            if choice.value == field.default then out.default = index end
         end
     end
-end)
+    return out
+end
 
-RegisterNUICallback('menuList', function(data, cb)
-    cb('ok')
-    CreateThread(function()
-        if not current then return end
-        local itemIndex = tonumber(data and data.index)
-        local direction = tonumber(data and data.direction) or 1
-        local item = itemIndex and current.items[itemIndex]
-        if not item then return end
-        index = itemIndex
-        changeList(item, direction)
-        render()
-    end)
-end)
+function tsivtools.Form(form)
+    if dialog then return nil end
 
-RegisterNUICallback('menuActivate', function(data, cb)
-    cb('ok')
-    CreateThread(function()
-        if not current then return end
-        local itemIndex = tonumber(data and data.index)
-        local item = itemIndex and current.items[itemIndex]
-        if not item then return end
-        index = itemIndex
-        select(item)
-        render()
-    end)
-end)
+    local fields = {}
+    for index, field in ipairs(form.fields) do fields[index] = describeField(field) end
 
-RegisterNUICallback('menuCategory', function(data, cb)
-    cb('ok')
-    CreateThread(function()
-        local rootMenu = stack[1]
-        if not rootMenu then return end
-        local itemIndex = tonumber(data and data.index)
-        local item = itemIndex and rootMenu.items[itemIndex]
-        if not item or item.kind ~= 'submenu' then return end
+    lastToken = lastToken + 1
+    local waiting = { token = lastToken }
+    dialog = waiting
 
-        stack = { rootMenu, item.submenu }
-        current = item.submenu
-        index = firstSelectable(1, 1)
-        if current.onOpen then current.onOpen(current) end
-        render()
-    end)
-end)
-
-RegisterNUICallback('menuBack', function(_, cb)
-    cb('ok')
-    CreateThread(pop)
-end)
-
-RegisterNUICallback('menuClose', function(_, cb)
-    cb('ok')
-    CreateThread(Menu.Close)
-end)
-
-local pending = nil
-
-RegisterNUICallback('inputSubmit', function(data, cb)
-    if pending then
-        pending.value = type(data) == 'table' and data.value or nil
-        pending.done = true
-    end
-    cb('ok')
-end)
-
-RegisterNUICallback('inputCancel', function(_, cb)
-    if pending then
-        pending.value = nil
-        pending.done = true
-    end
-    cb('ok')
-end)
-
-local function nuiInput(title, default, maxLength, numeric)
-    if pending then
-        return nil
-    end
-
-    pending = { done = false, value = nil }
-
-    Menu.LockInput(true)
     SetNuiFocus(true, true)
     SendNUIMessage({
-        action = 'openInput',
-        title = title or 'Enter a value',
-        default = default or '',
-        maxLength = maxLength or 64,
-        numeric = numeric and true or false,
+        action = 'dialog:open',
+        token = waiting.token,
+        title = form.title,
+        text = form.text,
+        submit = form.submit or 'OK',
+        tone = form.tone,
+        fields = fields,
     })
 
-    local waited = 0
-    while pending and not pending.done and waited < 120000 do
-        Wait(50)
-        waited = waited + 50
+    while not waiting.done do Wait(0) end
+
+    dialog = nil
+    if not current then SetNuiFocus(false, false) end
+    if not waiting.values then return nil end
+
+    local out = {}
+    for _, field in ipairs(form.fields) do
+        out[field.id] = readField(field, waiting.values[field.id])
     end
-
-    if not pending then
-        Menu.LockInput(false)
-        if Menu.IsOpen() then
-            SetNuiFocus(true, true)
-        else
-            SetNuiFocus(false, false)
-        end
-        return nil
-    end
-
-    local result = pending.value
-    local timedOut = not pending.done
-    pending = nil
-
-    if timedOut then
-        SendNUIMessage({ action = 'closeInput' })
-    end
-
-    Menu.LockInput(false)
-
-    if Menu.IsOpen() then
-        SetNuiFocus(true, true)
-    else
-        SetNuiFocus(false, false)
-    end
-
-    if timedOut then
-        tsivtools.Notify('Input timed out', 'error')
-        return nil
-    end
-
-    return result
+    return out
 end
 
-local function nativeInput(title, default, maxLength)
-    Menu.LockInput(true)
-
-    AddTextEntry('TSIVTOOLS_INPUT', title or 'Enter a value')
-    DisplayOnscreenKeyboard(1, 'TSIVTOOLS_INPUT', '', default or '', '', '', '', (maxLength or 64) + 1)
-
-    local status = UpdateOnscreenKeyboard()
-    local waited = 0
-    while status ~= 1 and status ~= 2 and waited < 120000 do
-        DisableAllControlActions(0)
-        Wait(1)
-        waited = waited + 1
-        status = UpdateOnscreenKeyboard()
-    end
-
-    Menu.LockInput(false)
-
-    if status ~= 1 then
-        return nil
-    end
-
-    local result = GetOnscreenKeyboardResult()
-    Wait(50)
-    return result
+function tsivtools.Confirm(title, message, button)
+    return tsivtools.Form({
+        title = title,
+        text = message,
+        submit = button,
+        tone = 'danger',
+        fields = {},
+    }) ~= nil
 end
 
 function tsivtools.Input(title, default, maxLength)
-    if Config.usenuiinput then
-        return nuiInput(title, default, maxLength, false)
-    end
-    return nativeInput(title, default, maxLength)
+    local answer = tsivtools.Form({
+        title = title or 'Enter a value',
+        fields = { { id = 'value', default = default, max = maxLength or 64 } },
+    })
+    return answer and answer.value
 end
 
 function tsivtools.InputNumber(title, default, maxLength)
-    local value
-    if Config.usenuiinput then
-        value = nuiInput(title, default and tostring(default) or '', maxLength or 10, true)
-    else
-        value = nativeInput(title, default and tostring(default) or '', maxLength or 10)
-    end
-
-    if value == nil then return nil end
-    return tonumber((value:gsub('%s', '')))
+    local answer = tsivtools.Form({
+        title = title or 'Enter a number',
+        fields = { { id = 'value', type = 'number', default = default, max = maxLength or 10 } },
+    })
+    return answer and answer.value
 end
+
+local function onDialog(name, handler)
+    RegisterNUICallback(name, function(data, cb)
+        cb('ok')
+        if dialog and not dialog.done and dialog.token == data.token then handler(data) end
+    end)
+end
+
+onDialog('dialogSubmit', function(data)
+    dialog.values = data.values
+    dialog.done = true
+end)
+
+onDialog('dialogCancel', function()
+    dialog.done = true
+end)
 
 AddEventHandler('onResourceStop', function(resource)
     if resource ~= tsivtools.resource then return end

@@ -8,6 +8,8 @@ Config.menucommand = 'tsivtools'
 
 Config.menukey = 'INSERT'
 
+Config.menutitle = 'Staff menu'
+
 Config.menuposition = 'right'
 
 Config.menucolour = { 168, 85, 247 }
@@ -17,8 +19,6 @@ Config.menumaxvisible = 10
 Config.menuwatermark = true
 
 Config.menusounds = true
-
-Config.usenuiinput = true
 
 Config.ranks = {
     { name = 'mod',        label = 'Moderator',  level = 10 },
